@@ -1,0 +1,100 @@
+"""FastAPI serving layer reading PostgreSQL marts (Member 3 ownership; Optional LLM by Member 5)."""
+
+from __future__ import annotations
+
+import os
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+
+from api.analysis import compute_asset_analysis
+from api.db import fetch_aggregated_prices, fetch_monthly_summary, get_database_url
+from api.llm_optional import generate_llm_commentary
+from api.schemas import (
+    AnalysisResponse,
+    AssetInfo,
+    CanonicalSymbol,
+    Granularity,
+    HealthResponse,
+    LLMAnalysisRequest,
+    LLMAnalysisResponse,
+    MonthlySummaryResponse,
+    PricesResponse,
+)
+from ingestion.config import ASSETS
+
+app = FastAPI(
+    title="Commodity ELT Analytics API",
+    description="REST API serving Gold, NatGas, and Oil mart tables from PostgreSQL.",
+    version="0.1.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/v1/health", response_model=HealthResponse)
+def health_check() -> HealthResponse:
+    """Liveness check showing DB & optional LLM configuration status."""
+    return HealthResponse(
+        status="ok",
+        database_configured=bool(get_database_url()),
+        llm_enabled=bool(os.environ.get("LLM_API_KEY", "").strip()),
+    )
+
+
+@app.get("/api/v1/assets", response_model=list[AssetInfo])
+def list_assets() -> list[AssetInfo]:
+    """Return canonical asset metadata matching ingestion/config.py."""
+    return [
+        AssetInfo(symbol=sym, name=meta["name"], unit=meta["unit"])  # type: ignore[arg-type]
+        for sym, meta in ASSETS.items()
+    ]
+
+
+@app.get("/api/v1/prices", response_model=PricesResponse)
+def get_prices(
+    symbol: CanonicalSymbol = Query("GOLD"),
+    granularity: Granularity = Query("daily"),
+    month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
+) -> PricesResponse:
+    """Return aggregated OHLCV + indicator time series for the dashboard Graph panel."""
+    try:
+        rows = fetch_aggregated_prices(symbol=symbol, granularity=granularity, year_month=month)
+    except NotImplementedError as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    return PricesResponse(symbol=symbol, granularity=granularity, month=month, points=rows)
+
+
+@app.get("/api/v1/monthly-summary", response_model=MonthlySummaryResponse)
+def get_monthly_summary(symbol: CanonicalSymbol = Query("GOLD")) -> MonthlySummaryResponse:
+    """Return Jan-Apr monthly summary cards/table from `mart.monthly_summary`."""
+    try:
+        rows = fetch_monthly_summary(symbol=symbol)
+    except NotImplementedError as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    return MonthlySummaryResponse(symbol=symbol, months=rows)
+
+
+@app.get("/api/v1/analysis", response_model=AnalysisResponse)
+def get_analysis(
+    symbol: CanonicalSymbol = Query("GOLD"),
+    granularity: Granularity = Query("daily"),
+    month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
+) -> AnalysisResponse:
+    """Return quantitative KPI summary & trend signal for the dashboard Analysis panel."""
+    try:
+        rows = fetch_aggregated_prices(symbol=symbol, granularity=granularity, year_month=month)
+        return compute_asset_analysis(symbol=symbol, granularity=granularity, rows=rows, month=month)
+    except NotImplementedError as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/analysis/llm", response_model=LLMAnalysisResponse)
+def post_llm_analysis(payload: LLMAnalysisRequest) -> LLMAnalysisResponse:
+    """Optional (OP) endpoint: generate LLM commentary when LLM_API_KEY is configured."""
+    return generate_llm_commentary(symbol=payload.symbol, analysis=None)
