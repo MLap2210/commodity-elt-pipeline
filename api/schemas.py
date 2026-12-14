@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 CanonicalSymbol = Literal["GOLD", "NATGAS", "OIL"]
 FeedType = Literal["spot", "etf"]
@@ -49,7 +49,7 @@ class PricesResponse(BaseModel):
 
 class MonthlySummaryItem(BaseModel):
     symbol: CanonicalSymbol
-    feed: FeedType = "spot"
+    feed: FeedType = Field(default="spot", validation_alias=AliasChoices("feed", "feed_type"))
     year_month: str
     avg_close: float
     min_low: float

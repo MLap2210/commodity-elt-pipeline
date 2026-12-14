@@ -300,7 +300,7 @@
         <text x="260" y="59" fill="#93c5fd" font-size="8.4" font-weight="800">1. raw.commodity_prices_raw</text>
         <text x="260" y="72" fill="#e2e8f0" font-size="7.4" font-family="Consolas, monospace">upsert_raw_prices() [Member 1]</text>
         <text x="260" y="85" fill="#cbd5e1" font-size="7.3">• Immutable JSONB + OHLCV cols</text>
-        <text x="260" y="97" fill="#6ee7b7" font-size="7.1" font-family="Consolas, monospace">UQ(symbol, source, interval, ts)</text>
+        <text x="260" y="97" fill="#6ee7b7" font-size="6.9" font-family="Consolas, monospace">UQ(sym, feed_type, src, int, ts)</text>
         <text x="260" y="110" fill="#cbd5e1" font-size="7.3">• Writes ops.api_quota_log &amp;</text>
         <text x="260" y="122" fill="#cbd5e1" font-size="7.3">  ops.pipeline_runs audit rows</text>
 
@@ -449,7 +449,7 @@
             <tr>
               <td><code>raw.commodity_prices_raw</code></td>
               <td>Raw (M1 write)</td>
-              <td><code>symbol, feed_type, source, ts_utc, OHLCV, raw_payload</code> • UQ(4 keys)</td>
+              <td><code>symbol, feed_type, source, ts_utc, OHLCV, raw_payload</code> • UQ(5 keys)</td>
             </tr>
             <tr>
               <td><code>clean.commodity_prices_hourly</code></td>
@@ -507,7 +507,7 @@
             <tr>
               <td><code>GET /api/v1/monthly-summary</code></td>
               <td>Member 3</td>
-              <td><code>MonthlySummaryResponse(months[])</code> for Jan–Apr summary cards</td>
+              <td><code>MonthlySummaryResponse(symbol, feed, unit, months[])</code> for Spot 5m / ETF Jan 1+</td>
             </tr>
             <tr>
               <td><code>GET /api/v1/analysis</code></td>
