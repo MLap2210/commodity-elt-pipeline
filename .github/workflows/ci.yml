@@ -29,4 +29,4 @@ jobs:
 
       - name: Run frozen contract tests
         run: |
-          pytest tests/test_contracts.py -v
+          python -m pytest tests/test_contracts.py -v
