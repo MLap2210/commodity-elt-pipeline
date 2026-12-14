@@ -13,19 +13,192 @@ from airflow import DAG
 from airflow.operators.python import PythonOperator
 
 
+
 def extract_and_load_raw(**context) -> None:
-    """Task 1 [Member 1]: Check quota -> pull spot (Sifting) & etf (Alpaca) 1h bars -> upsert raw."""
-    # TODO [Member 1]:
-    # 1. Read DATABASE_URL & API keys from os.environ.
-    # 2. For symbol in ("GOLD", "NATGAS", "OIL"):
-    #    - Spot feed (`feed_type="spot"`, 5m max from 2026-08-01):
-    #      call check_and_increment_quota(provider="sifting"), fetch via fetch_sifting_series()
-    #      (Tiingo xauusd fallback for GOLD spot if needed).
-    #    - ETF feed (`feed_type="etf"`, USD/share from 2026-01-01):
-    #      call check_and_increment_quota(provider="alpaca"), fetch via fetch_alpaca_series()
-    #      (Tiingo IEX fallback if needed).
-    #    - Upsert both feeds into raw.commodity_prices_raw via upsert_raw_prices().
-    print("TODO [Member 1]: Run ingestion extract_and_load_raw")
+    """Task 1: Fetch dual-feed data and load PostgreSQL RAW."""
+
+    import os
+    import time
+    import logging
+    from datetime import datetime, timedelta, timezone
+
+    import psycopg
+
+    from ingestion.config import ASSETS
+    from ingestion.fetcher import (
+        fetch_etf_series,
+        fetch_spot_series,
+    )
+    from ingestion.loader import upsert_raw_prices
+    from ingestion.run_log import track_pipeline_run
+
+    logger = logging.getLogger(__name__)
+
+    # 1. Determine ingestion window
+    end_dt = context["data_interval_end"].astimezone(
+        timezone.utc
+    ).replace(
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
+
+    if end_dt > datetime.now(timezone.utc):
+        raise ValueError("Future ingestion window")
+
+    start_dt = end_dt - timedelta(hours=48)
+
+    start = start_dt.isoformat()
+    end = end_dt.isoformat()
+
+    # 2. Read API configuration
+    alpaca_key = os.environ["ALPACA_API_KEY"]
+    alpaca_secret = os.environ["ALPACA_SECRET_KEY"]
+    sifting_key = os.environ["SIFTING_API_KEY"]
+    tiingo_key = os.environ["TIINGO_API_KEY"]
+
+    alpaca_cap = int(
+        os.getenv("ALPACA_DAILY_CAP", "1000")
+    )
+
+    sifting_cap = min(
+        300,
+        int(os.getenv("SIFTING_DAILY_CAP", "300")),
+    )
+
+    tiingo_cap = int(
+        os.getenv("TIINGO_DAILY_CAP", "450")
+    )
+
+    # 3. Select database
+    db_options = {
+        "autocommit": True,
+        "connect_timeout": 10,
+        "options": (
+            "-c timezone=UTC "
+            "-c statement_timeout=30000"
+        ),
+    }
+
+    if os.getenv("M1_LOCAL_DB") == "1":
+
+        # Local Docker PostgreSQL
+        conn = psycopg.connect(
+            host="postgres",
+            port=5432,
+            dbname=os.getenv(
+                "POSTGRES_DB", "commodity_elt"
+            ),
+            user=os.getenv(
+                "POSTGRES_USER", "commodity"
+            ),
+            password=os.getenv(
+                "POSTGRES_PASSWORD", "commodity"
+            ),
+            **db_options,
+        )
+
+    else:
+
+        # Shared database configured by the team
+        conn = psycopg.connect(
+            os.environ["DATABASE_URL"],
+            **db_options,
+        )
+
+    # 4. Fetch Spot and ETF
+    with conn:
+
+        with track_pipeline_run(
+            conn,
+            dag_id="commodity_elt_pipeline",
+        ) as run:
+
+            batch_count = 0
+
+            for feed_type in ("spot", "etf"):
+
+                for symbol in ASSETS:
+
+                    if batch_count:
+                        time.sleep(1.1)
+
+                    batch_count += 1
+
+                    common = {
+                        "conn": conn,
+                        "symbol": symbol,
+                        "tiingo_api_key": tiingo_key,
+                        "tiingo_daily_cap": tiingo_cap,
+                        "start": start,
+                        "end": end,
+                    }
+
+                    if feed_type == "spot":
+
+                        records = fetch_spot_series(
+                            **common,
+                            sifting_api_key=sifting_key,
+                            sifting_daily_cap=sifting_cap,
+                        )
+
+                    else:
+
+                        records = fetch_etf_series(
+                            **common,
+                            alpaca_api_key=alpaca_key,
+                            alpaca_secret_key=alpaca_secret,
+                            alpaca_daily_cap=alpaca_cap,
+                        )
+
+                    # Empty responses may occur on weekends
+                    if not records:
+
+                        logger.warning(
+                            "No data: %s | %s",
+                            feed_type,
+                            symbol,
+                        )
+
+                        continue
+
+                    # Validate contract boundaries
+                    for record in records:
+
+                        if (
+                            record["symbol"] != symbol
+                            or record["feed_type"] != feed_type
+                            or record["interval"] != "1h"
+                            or not (
+                                start_dt
+                                <= record["ts_utc"]
+                                < end_dt
+                            )
+                        ):
+                            raise ValueError(
+                                "Unexpected record contract"
+                            )
+
+                    # 5. Store data in RAW
+                    inserted = upsert_raw_prices(
+                        conn,
+                        records,
+                    )
+
+                    run.rows_loaded += inserted
+
+                    logger.info(
+                        "%s | %s | Fetched=%d | Inserted=%d",
+                        feed_type,
+                        symbol,
+                        len(records),
+                        inserted,
+                    )
+
+            logger.info(
+                "Extract completed. Total inserted=%d",
+                run.rows_loaded,
+            )
 
 
 def run_cleaning_transform(**context) -> None:
