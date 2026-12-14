@@ -14,6 +14,7 @@ from api.schemas import (
     AnalysisResponse,
     AssetInfo,
     CanonicalSymbol,
+    FeedType,
     Granularity,
     HealthResponse,
     LLMAnalysisRequest,
@@ -25,8 +26,8 @@ from ingestion.config import ASSETS
 
 app = FastAPI(
     title="Commodity ELT Analytics API",
-    description="REST API serving Gold, NatGas, and Oil mart tables from PostgreSQL.",
-    version="0.1.0",
+    description="REST API serving Gold, NatGas, and Oil mart tables (Spot & ETF feeds) from PostgreSQL.",
+    version="0.2.0",
 )
 
 app.add_middleware(
@@ -35,6 +36,11 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+def _resolve_unit(symbol: CanonicalSymbol, feed: FeedType) -> str:
+    """Return display unit matching the selected feed without mixing Spot and ETF units."""
+    return ASSETS[symbol]["unit"] if feed == "spot" else ASSETS[symbol]["etf_unit"]
 
 
 @app.get("/api/v1/health", response_model=HealthResponse)
@@ -51,7 +57,13 @@ def health_check() -> HealthResponse:
 def list_assets() -> list[AssetInfo]:
     """Return canonical asset metadata matching ingestion/config.py."""
     return [
-        AssetInfo(symbol=sym, name=meta["name"], unit=meta["unit"])  # type: ignore[arg-type]
+        AssetInfo(
+            symbol=sym,  # type: ignore[arg-type]
+            name=meta["name"],
+            unit=meta["unit"],
+            etf_ticker=meta["alpaca"],
+            etf_unit=meta["etf_unit"],
+        )
         for sym, meta in ASSETS.items()
     ]
 
@@ -59,37 +71,70 @@ def list_assets() -> list[AssetInfo]:
 @app.get("/api/v1/prices", response_model=PricesResponse)
 def get_prices(
     symbol: CanonicalSymbol = Query("GOLD"),
+    feed: FeedType = Query("spot"),
     granularity: Granularity = Query("daily"),
     month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
 ) -> PricesResponse:
     """Return aggregated OHLCV + indicator time series for the dashboard Graph panel."""
     try:
-        rows = fetch_aggregated_prices(symbol=symbol, granularity=granularity, year_month=month)
+        rows = fetch_aggregated_prices(
+            symbol=symbol,
+            granularity=granularity,
+            year_month=month,
+            feed_type=feed,
+        )
     except NotImplementedError as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
-    return PricesResponse(symbol=symbol, granularity=granularity, month=month, points=rows)
+    return PricesResponse(
+        symbol=symbol,
+        feed=feed,
+        unit=_resolve_unit(symbol, feed),
+        granularity=granularity,
+        month=month,
+        points=rows,
+    )
 
 
 @app.get("/api/v1/monthly-summary", response_model=MonthlySummaryResponse)
-def get_monthly_summary(symbol: CanonicalSymbol = Query("GOLD")) -> MonthlySummaryResponse:
-    """Return Jan-Apr monthly summary cards/table from `mart.monthly_summary`."""
+def get_monthly_summary(
+    symbol: CanonicalSymbol = Query("GOLD"),
+    feed: FeedType = Query("spot"),
+) -> MonthlySummaryResponse:
+    """Return monthly summary cards/table from `mart.monthly_summary` for the chosen feed."""
     try:
-        rows = fetch_monthly_summary(symbol=symbol)
+        rows = fetch_monthly_summary(symbol=symbol, feed_type=feed)
     except NotImplementedError as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
-    return MonthlySummaryResponse(symbol=symbol, months=rows)
+    return MonthlySummaryResponse(
+        symbol=symbol,
+        feed=feed,
+        unit=_resolve_unit(symbol, feed),
+        months=rows,
+    )
 
 
 @app.get("/api/v1/analysis", response_model=AnalysisResponse)
 def get_analysis(
     symbol: CanonicalSymbol = Query("GOLD"),
+    feed: FeedType = Query("spot"),
     granularity: Granularity = Query("daily"),
     month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
 ) -> AnalysisResponse:
     """Return quantitative KPI summary & trend signal for the dashboard Analysis panel."""
     try:
-        rows = fetch_aggregated_prices(symbol=symbol, granularity=granularity, year_month=month)
-        return compute_asset_analysis(symbol=symbol, granularity=granularity, rows=rows, month=month)
+        rows = fetch_aggregated_prices(
+            symbol=symbol,
+            granularity=granularity,
+            year_month=month,
+            feed_type=feed,
+        )
+        return compute_asset_analysis(
+            symbol=symbol,
+            granularity=granularity,
+            rows=rows,
+            month=month,
+            feed=feed,
+        )
     except NotImplementedError as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
 

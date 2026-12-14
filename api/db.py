@@ -29,13 +29,14 @@ def fetch_aggregated_prices(
     symbol: str,
     granularity: str,
     year_month: str | None = None,
+    feed_type: str = "spot",
 ) -> list[dict[str, Any]]:
-    """Query `mart.commodity_prices_agg` filtered by symbol, granularity, and optional YYYY-MM.
+    """Query `mart.commodity_prices_agg` filtered by symbol, feed_type, granularity, and optional YYYY-MM.
 
     TODO [Member 3]:
     1. Open connection via `get_db_connection()`.
     2. SELECT `bucket_start_utc, open, high, low, close, volume, pct_change, ma_7, volatility`
-       FROM `mart.commodity_prices_agg` WHERE `symbol = %s AND granularity = %s`.
+       FROM `mart.commodity_prices_agg` WHERE `symbol = %s AND feed_type = %s AND granularity = %s`.
     3. If `year_month` is provided (e.g. `'2026-01'`), filter with
        `TO_CHAR(bucket_start_utc AT TIME ZONE 'UTC', 'YYYY-MM') = %s`.
     4. ORDER BY `bucket_start_utc ASC` and return rows.
@@ -43,9 +44,10 @@ def fetch_aggregated_prices(
     raise NotImplementedError("TODO [Member 3]: Implement fetch_aggregated_prices()")
 
 
-def fetch_monthly_summary(symbol: str) -> list[dict[str, Any]]:
-    """Query `mart.monthly_summary` for a canonical symbol sorted by `year_month ASC`.
+def fetch_monthly_summary(symbol: str, feed_type: str = "spot") -> list[dict[str, Any]]:
+    """Query `mart.monthly_summary` for a canonical symbol + feed_type sorted by `year_month ASC`.
 
-    TODO [Member 3]: Implement SQL query returning rows matching `MonthlySummaryItem`.
+    TODO [Member 3]: Implement SQL query returning rows matching `MonthlySummaryItem`
+    (include `feed_type AS feed` or map `feed_type` to `feed`).
     """
     raise NotImplementedError("TODO [Member 3]: Implement fetch_monthly_summary()")
