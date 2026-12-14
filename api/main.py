@@ -142,4 +142,4 @@ def get_analysis(
 @app.post("/api/v1/analysis/llm", response_model=LLMAnalysisResponse)
 def post_llm_analysis(payload: LLMAnalysisRequest) -> LLMAnalysisResponse:
     """Optional (OP) endpoint: generate LLM commentary when LLM_API_KEY is configured."""
-    return generate_llm_commentary(symbol=payload.symbol, analysis=None)
+    return generate_llm_commentary(symbol=payload.symbol, feed=payload.feed, analysis=None)

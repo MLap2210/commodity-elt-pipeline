@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import os
 
-from api.schemas import AnalysisResponse, CanonicalSymbol, LLMAnalysisResponse
+from api.schemas import AnalysisResponse, CanonicalSymbol, FeedType, LLMAnalysisResponse
 
 
 def generate_llm_commentary(
     symbol: CanonicalSymbol,
+    feed: FeedType = "spot",
     analysis: AnalysisResponse | None = None,
 ) -> LLMAnalysisResponse:
     """Return optional AI commentary or a clean disabled status if LLM_API_KEY is empty.

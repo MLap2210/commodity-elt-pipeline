@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS raw.commodity_prices_raw (
     volume DOUBLE PRECISION,
     raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
     ingested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT uq_raw_symbol_source_interval_ts UNIQUE (symbol, source, interval, ts_utc)
+    CONSTRAINT uq_raw_symbol_feed_source_interval_ts UNIQUE (symbol, feed_type, source, interval, ts_utc)
 );
 
 CREATE INDEX IF NOT EXISTS idx_raw_symbol_ts
