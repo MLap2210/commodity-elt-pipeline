@@ -27,8 +27,8 @@ def upsert_raw_prices(conn: Any, records: list[RawPriceRecord]) -> int:
     """Insert or ignore normalized raw bars into `raw.commodity_prices_raw`.
 
     TODO [Member 1]:
-    1. Use `INSERT INTO raw.commodity_prices_raw (...) VALUES (...)
-       ON CONFLICT (symbol, source, interval, ts_utc) DO NOTHING`.
+    1. Use `INSERT INTO raw.commodity_prices_raw (symbol, feed_type, source, interval, ts_utc, open, high, low, close, volume, raw_payload) VALUES (...)
+       ON CONFLICT (symbol, feed_type, source, interval, ts_utc) DO NOTHING`.
     2. Serialize `raw_payload` as JSON string (`json.dumps(...)`).
     3. Return total rows inserted / processed and log summary in `ops.pipeline_runs`.
     """

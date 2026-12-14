@@ -1,31 +1,48 @@
-"""FROZEN CONTRACT: Canonical asset registry and normalized raw record schema."""
+"""FROZEN CONTRACT: Canonical asset registry, dual-feed metadata, and raw record schema."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, TypedDict
 
+FEEDS: dict[str, dict[str, str]] = {
+    "spot": {
+        "label": "Spot Commodity (Sifting.io • 5m max)",
+        "provider": "sifting",
+        "history_window": "5m max (from 2026-07-26)",
+    },
+    "etf": {
+        "label": "ETF Proxy (Alpaca • From Jan 1)",
+        "provider": "alpaca",
+        "unit": "USD/share",
+        "history_window": "Full year (from 2026-01-01)",
+    },
+}
+
 ASSETS: dict[str, dict[str, str]] = {
     "GOLD": {
         "name": "Gold Spot",
         "unit": "USD/oz",
-        "twelve_data": "XAU/USD",
-        "fmp": "GCUSD",
+        "etf_unit": "USD/share",
+        "sifting": "XAUUSD",
         "tiingo": "xauusd",
+        "alpaca": "GLD",
     },
     "NATGAS": {
         "name": "Natural Gas",
         "unit": "USD/MMBtu",
-        "twelve_data": "NG",
-        "fmp": "NGUSD",
-        "tiingo": "ng",
+        "etf_unit": "USD/share",
+        "sifting": "NATGAS",
+        "tiingo": "UNG",
+        "alpaca": "UNG",
     },
     "OIL": {
         "name": "Crude Oil WTI",
         "unit": "USD/bbl",
-        "twelve_data": "WTI/USD",
-        "fmp": "CLUSD",
-        "tiingo": "cl",
+        "etf_unit": "USD/share",
+        "sifting": "WTIUSD",
+        "tiingo": "USO",
+        "alpaca": "USO",
     },
 }
 
@@ -34,7 +51,8 @@ class RawPriceRecord(TypedDict):
     """Exact dictionary shape produced by all ingestion connectors for loader.upsert_raw_prices."""
 
     symbol: str           # Canonical key: GOLD | NATGAS | OIL
-    source: str           # twelve_data | fmp | tiingo
+    feed_type: str        # spot | etf
+    source: str           # sifting | alpaca | tiingo
     interval: str         # 1h | 4h | 1day
     ts_utc: datetime      # Timezone-aware UTC datetime
     open: float

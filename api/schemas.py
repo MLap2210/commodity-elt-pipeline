@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 CanonicalSymbol = Literal["GOLD", "NATGAS", "OIL"]
+FeedType = Literal["spot", "etf"]
 Granularity = Literal["12h", "daily", "weekly", "monthly"]
 
 
@@ -21,6 +22,8 @@ class AssetInfo(BaseModel):
     symbol: CanonicalSymbol
     name: str
     unit: str
+    etf_ticker: str
+    etf_unit: str = "USD/share"
 
 
 class PricePoint(BaseModel):
@@ -37,6 +40,8 @@ class PricePoint(BaseModel):
 
 class PricesResponse(BaseModel):
     symbol: CanonicalSymbol
+    feed: FeedType = "spot"
+    unit: str = ""
     granularity: Granularity
     month: str | None = Field(default=None, description="Optional YYYY-MM filter")
     points: list[PricePoint]
@@ -44,6 +49,7 @@ class PricesResponse(BaseModel):
 
 class MonthlySummaryItem(BaseModel):
     symbol: CanonicalSymbol
+    feed: FeedType = Field(default="spot", validation_alias=AliasChoices("feed", "feed_type"))
     year_month: str
     avg_close: float
     min_low: float
@@ -54,11 +60,15 @@ class MonthlySummaryItem(BaseModel):
 
 class MonthlySummaryResponse(BaseModel):
     symbol: CanonicalSymbol
+    feed: FeedType = "spot"
+    unit: str = ""
     months: list[MonthlySummaryItem]
 
 
 class AnalysisResponse(BaseModel):
     symbol: CanonicalSymbol
+    feed: FeedType = "spot"
+    unit: str = ""
     granularity: Granularity
     month: str | None = None
     latest_close: float
@@ -71,6 +81,7 @@ class AnalysisResponse(BaseModel):
 
 class LLMAnalysisRequest(BaseModel):
     symbol: CanonicalSymbol
+    feed: FeedType = "spot"
     granularity: Granularity = "daily"
     month: str | None = None
 

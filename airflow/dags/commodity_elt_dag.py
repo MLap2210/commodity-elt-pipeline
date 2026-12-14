@@ -14,13 +14,17 @@ from airflow.operators.python import PythonOperator
 
 
 def extract_and_load_raw(**context) -> None:
-    """Task 1 [Member 1]: Check quota -> pull 1h/4h bars -> upsert raw.commodity_prices_raw."""
+    """Task 1 [Member 1]: Check quota -> pull spot (Sifting) & etf (Alpaca) 1h bars -> upsert raw."""
     # TODO [Member 1]:
     # 1. Read DATABASE_URL & API keys from os.environ.
     # 2. For symbol in ("GOLD", "NATGAS", "OIL"):
-    #    - Call check_and_increment_quota() BEFORE outbound HTTP calls.
-    #    - Fetch via fetch_twelve_data_series(), falling back to fetch_fallback_series() on cap/error.
-    #    - Upsert into raw.commodity_prices_raw via upsert_raw_prices().
+    #    - Spot feed (`feed_type="spot"`, 5m max from 2026-08-01):
+    #      call check_and_increment_quota(provider="sifting"), fetch via fetch_sifting_series()
+    #      (Tiingo xauusd fallback for GOLD spot if needed).
+    #    - ETF feed (`feed_type="etf"`, USD/share from 2026-01-01):
+    #      call check_and_increment_quota(provider="alpaca"), fetch via fetch_alpaca_series()
+    #      (Tiingo IEX fallback if needed).
+    #    - Upsert both feeds into raw.commodity_prices_raw via upsert_raw_prices().
     print("TODO [Member 1]: Run ingestion extract_and_load_raw")
 
 
