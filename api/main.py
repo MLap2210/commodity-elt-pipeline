@@ -113,6 +113,7 @@ def get_monthly_summary(
     )
 
 
+
 @app.get("/api/v1/analysis", response_model=AnalysisResponse)
 def get_analysis(
     symbol: CanonicalSymbol = Query("GOLD"),
@@ -120,7 +121,8 @@ def get_analysis(
     granularity: Granularity = Query("daily"),
     month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
 ) -> AnalysisResponse:
-    """Return quantitative KPI summary & trend signal for the dashboard Analysis panel."""
+    """Return quantitative KPI summary and trend signal."""
+
     try:
         rows = fetch_aggregated_prices(
             symbol=symbol,
@@ -128,6 +130,19 @@ def get_analysis(
             year_month=month,
             feed_type=feed,
         )
+
+        if not rows:
+            raise HTTPException(
+                status_code=404,
+                detail="No price data available for the selected period",
+            )
+
+        if float(rows[0]["close"]) == 0:
+            raise HTTPException(
+                status_code=422,
+                detail="Initial closing price cannot be zero",
+            )
+
         return compute_asset_analysis(
             symbol=symbol,
             granularity=granularity,
@@ -135,8 +150,13 @@ def get_analysis(
             month=month,
             feed=feed,
         )
+
     except NotImplementedError as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=501,
+            detail=str(exc),
+        ) from exc
+
 
 
 @app.post("/api/v1/analysis/llm", response_model=LLMAnalysisResponse)
