@@ -235,3 +235,96 @@ def test_both_empty():
     ):
 
         assert run_fetcher() == []
+
+
+# TEST 9: Primary succeeds when Tiingo key is omitted
+def test_etf_primary_success_without_tiingo_key():
+
+    with (
+        patch(
+            "ingestion.fetcher.fetch_alpaca_series",
+            return_value=[MOCK_RECORD],
+        ),
+        patch(
+            "ingestion.fetcher.fetch_fallback_series"
+        ) as fallback,
+        patch(
+            "ingestion.fetcher.check_and_increment_quota"
+        ) as quota,
+    ):
+
+        records = fetch_etf_series(
+            conn=Mock(),
+            symbol="GOLD",
+            alpaca_api_key="test_key",
+            alpaca_secret_key="test_secret",
+            tiingo_api_key="",
+            start="2026-01-01",
+            end="2026-01-10",
+        )
+
+    assert records == [MOCK_RECORD]
+    fallback.assert_not_called()
+    quota.assert_not_called()
+
+
+# TEST 10: Primary fails without Tiingo key raises DataUnavailableError cleanly
+def test_etf_primary_fails_without_tiingo_key():
+
+    with (
+        patch(
+            "ingestion.fetcher.fetch_alpaca_series",
+            side_effect=httpx.ReadTimeout("Timeout"),
+        ),
+        patch(
+            "ingestion.fetcher.fetch_fallback_series"
+        ) as fallback,
+        patch(
+            "ingestion.fetcher.check_and_increment_quota"
+        ) as quota,
+    ):
+
+        with pytest.raises(DataUnavailableError):
+            fetch_etf_series(
+                conn=Mock(),
+                symbol="GOLD",
+                alpaca_api_key="test_key",
+                alpaca_secret_key="test_secret",
+                tiingo_api_key="   ",
+                start="2026-01-01",
+                end="2026-01-10",
+            )
+
+    fallback.assert_not_called()
+    quota.assert_not_called()
+
+
+# TEST 11: Primary empty without Tiingo key skips fallback cleanly
+def test_etf_primary_empty_without_tiingo_key():
+
+    with (
+        patch(
+            "ingestion.fetcher.fetch_alpaca_series",
+            return_value=[],
+        ),
+        patch(
+            "ingestion.fetcher.fetch_fallback_series"
+        ) as fallback,
+        patch(
+            "ingestion.fetcher.check_and_increment_quota"
+        ) as quota,
+    ):
+
+        records = fetch_etf_series(
+            conn=Mock(),
+            symbol="GOLD",
+            alpaca_api_key="test_key",
+            alpaca_secret_key="test_secret",
+            tiingo_api_key="",
+            start="2026-01-01",
+            end="2026-01-10",
+        )
+
+    assert records == []
+    fallback.assert_not_called()
+    quota.assert_not_called()

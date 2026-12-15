@@ -265,3 +265,53 @@ def test_sifting_repeated_cursor():
         ):
 
             run_fetcher()
+
+
+# TEST 10: Inconsistent OHLC is skipped with warning
+def test_sifting_skips_inconsistent_ohlc(caplog):
+
+    inconsistent_bar = {
+        **MOCK_BAR,
+        "l": 2010.0,
+        "h": 2005.0,
+    }
+    valid_bar = {
+        **MOCK_BAR,
+        "t": MOCK_BAR["t"] + 3600000,
+    }
+
+    with patch(
+        "ingestion.connectors.sifting.httpx.get",
+        return_value=make_response([inconsistent_bar, valid_bar]),
+    ):
+        with caplog.at_level("WARNING"):
+            records = run_fetcher()
+
+    assert len(records) == 1
+    assert "Skipping inconsistent Sifting OHLC bar" in caplog.text
+
+
+# TEST 11: All inconsistent OHLC bars in window must not return empty silently
+def test_sifting_all_inconsistent_ohlc_raises():
+
+    bad_bar_1 = {
+        **MOCK_BAR,
+        "l": 2010.0,
+        "h": 2005.0,
+    }
+    bad_bar_2 = {
+        **MOCK_BAR,
+        "t": MOCK_BAR["t"] + 3600000,
+        "l": 3950.0,
+        "h": 3900.0,
+    }
+
+    with patch(
+        "ingestion.connectors.sifting.httpx.get",
+        return_value=make_response([bad_bar_1, bad_bar_2]),
+    ):
+        with pytest.raises(
+            ValueError,
+            match="invalid/inconsistent",
+        ):
+            run_fetcher()

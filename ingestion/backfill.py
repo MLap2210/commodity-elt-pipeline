@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import time
 
 from datetime import date, datetime, timedelta, timezone
@@ -86,9 +87,6 @@ def run_backfill(
     tiingo_cap = int(
         settings.get("TIINGO_DAILY_CAP") or "450"
     )
-
-    if not tiingo_key:
-        raise ValueError("Missing Tiingo API key")
 
     if feed_type == "etf":
 
@@ -220,30 +218,68 @@ def run_backfill(
     return total_inserted
 
 
-def connect_local(settings):
+def connect_database(settings=None):
 
-    return psycopg.connect(
-        host="127.0.0.1",
-        port=5433,
-        dbname=(
-            settings.get("POSTGRES_DB")
-            or "commodity_elt"
-        ),
-        user=(
-            settings.get("POSTGRES_USER")
-            or "commodity"
-        ),
-        password=(
-            settings.get("POSTGRES_PASSWORD")
-            or ""
-        ),
-        autocommit=True,
-        connect_timeout=5,
-        options=(
-            "-c timezone=UTC "
-            "-c statement_timeout=30000"
-        ),
-    )
+    settings = settings or {}
+
+    use_local_db = (
+        os.getenv("M1_LOCAL_DB")
+        or settings.get("M1_LOCAL_DB")
+        or ""
+    ).strip() == "1"
+
+    database_url = (
+        os.getenv("DATABASE_URL")
+        or settings.get("DATABASE_URL")
+        or ""
+    ).strip()
+
+    if database_url and not use_local_db:
+        conn = psycopg.connect(
+            database_url,
+            autocommit=True,
+            connect_timeout=10,
+        )
+    else:
+        conn = psycopg.connect(
+            host=(
+                os.getenv("POSTGRES_HOST")
+                or settings.get("POSTGRES_HOST")
+                or "127.0.0.1"
+            ),
+            port=int(
+                os.getenv("POSTGRES_PORT")
+                or settings.get("POSTGRES_PORT")
+                or "5433"
+            ),
+            dbname=(
+                os.getenv("POSTGRES_DB")
+                or settings.get("POSTGRES_DB")
+                or "commodity_elt"
+            ),
+            user=(
+                os.getenv("POSTGRES_USER")
+                or settings.get("POSTGRES_USER")
+                or "commodity"
+            ),
+            password=(
+                os.getenv("POSTGRES_PASSWORD")
+                or settings.get("POSTGRES_PASSWORD")
+                or ""
+            ),
+            autocommit=True,
+            connect_timeout=5,
+        )
+
+    try:
+        conn.execute("SET TIME ZONE 'UTC'")
+    except Exception:
+        conn.close()
+        raise
+    return conn
+
+
+connect_local = connect_database
 
 
 def main():

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from datetime import datetime, timezone, timedelta
 from typing import Callable
@@ -11,6 +12,8 @@ import httpx
 
 from ingestion.config import ASSETS, RawPriceRecord
 from ingestion.connectors.fallback_provider import parse_utc
+
+logger = logging.getLogger(__name__)
 
 
 def fetch_sifting_series(
@@ -81,6 +84,7 @@ def fetch_sifting_series(
     }
 
     records: list[RawPriceRecord] = []
+    skipped_inconsistent = 0
 
     seen_timestamps = set()
     seen_cursors = set()
@@ -157,7 +161,17 @@ def fetch_sifting_series(
                 raise ValueError("Invalid OHLC values")
 
             if not l <= min(o, c) <= max(o, c) <= h:
-                raise ValueError("Inconsistent OHLC values")
+                skipped_inconsistent += 1
+                logger.warning(
+                    "Skipping inconsistent Sifting OHLC bar for %s at %s: o=%s h=%s l=%s c=%s",
+                    symbol,
+                    ts_utc.isoformat(),
+                    o,
+                    h,
+                    l,
+                    c,
+                )
+                continue
 
             volume = (
                 float(bar["v"])
@@ -209,6 +223,11 @@ def fetch_sifting_series(
         seen_cursors.add(next_cursor)
 
         params["cursor"] = next_cursor
+
+    if skipped_inconsistent > 0 and not records:
+        raise ValueError(
+            f"All {skipped_inconsistent} Sifting OHLC bars for {symbol} were invalid/inconsistent"
+        )
 
     return sorted(
         records,

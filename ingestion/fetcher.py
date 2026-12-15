@@ -54,9 +54,9 @@ def fetch_etf_series(
     symbol: str,
     alpaca_api_key: str,
     alpaca_secret_key: str,
-    tiingo_api_key: str,
-    start: str,
-    end: str,
+    tiingo_api_key: str = "",
+    start: str = "",
+    end: str = "",
     alpaca_daily_cap: int = 1000,
     tiingo_daily_cap: int = 450,
 ) -> list[RawPriceRecord]:
@@ -148,6 +148,28 @@ def fetch_etf_series(
         )
 
     # 3. Try fallback provider
+    tiingo_key = (tiingo_api_key or "").strip()
+
+    if not tiingo_key:
+
+        if primary_failed:
+
+            logger.error(
+                "ETF data unavailable for %s: Alpaca failed and TIINGO_API_KEY is not configured",
+                symbol,
+            )
+
+            raise DataUnavailableError(
+                f"ETF data unavailable for {symbol}"
+            )
+
+        logger.warning(
+            "Tiingo fallback skipped for %s (TIINGO_API_KEY not configured)",
+            symbol,
+        )
+
+        return []
+
     try:
 
         logger.info(
@@ -158,7 +180,7 @@ def fetch_etf_series(
         records = fetch_fallback_series(
             symbol=symbol,
             feed_type="etf",
-            tiingo_api_key=tiingo_api_key,
+            tiingo_api_key=tiingo_key,
             interval="1h",
             start=start_dt.isoformat(),
             end=end_dt.isoformat(),
@@ -201,9 +223,9 @@ def fetch_spot_series(
     conn: Any,
     symbol: str,
     sifting_api_key: str,
-    tiingo_api_key: str,
-    start: str,
-    end: str,
+    tiingo_api_key: str = "",
+    start: str = "",
+    end: str = "",
     sifting_daily_cap: int = 300,
     tiingo_daily_cap: int = 450,
 ) -> list[RawPriceRecord]:
@@ -303,6 +325,26 @@ def fetch_spot_series(
         return []
 
     # 4. GOLD Spot fallback using Tiingo
+    tiingo_key = (tiingo_api_key or "").strip()
+
+    if not tiingo_key:
+
+        if primary_failed:
+
+            logger.error(
+                "GOLD Spot data unavailable: Sifting failed and TIINGO_API_KEY is not configured"
+            )
+
+            raise DataUnavailableError(
+                "GOLD Spot data unavailable"
+            )
+
+        logger.warning(
+            "Tiingo Spot fallback skipped for GOLD (TIINGO_API_KEY not configured)"
+        )
+
+        return []
+
     try:
 
         logger.info(
@@ -312,7 +354,7 @@ def fetch_spot_series(
         records = fetch_fallback_series(
             symbol="GOLD",
             feed_type="spot",
-            tiingo_api_key=tiingo_api_key,
+            tiingo_api_key=tiingo_key,
             interval="1h",
             start=start_dt.isoformat(),
             end=end_dt.isoformat(),

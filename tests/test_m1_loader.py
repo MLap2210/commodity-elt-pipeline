@@ -150,3 +150,15 @@ def test_loader_conflict_key():
         "source, interval, ts_utc ) do nothing"
         in normalized_sql
     )
+
+
+# TEST 8: Clamp negative rowcount (-1) to 0
+def test_loader_negative_rowcount_clamped_to_zero():
+
+    conn, _ = mock_connection(-1)
+
+    result = upsert_raw_prices(
+        conn, [MOCK_RECORD]
+    )
+
+    assert result == 0

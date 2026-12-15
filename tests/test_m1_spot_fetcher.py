@@ -238,3 +238,93 @@ def test_spot_empty_without_fallback(symbol):
         assert run_fetcher(symbol) == []
 
     fallback.assert_not_called()
+
+
+# TEST 9: Spot primary succeeds when Tiingo key is omitted
+def test_spot_primary_success_without_tiingo_key():
+
+    with (
+        patch(
+            "ingestion.fetcher.fetch_sifting_series",
+            return_value=[MOCK_RECORD],
+        ),
+        patch(
+            "ingestion.fetcher.fetch_fallback_series"
+        ) as fallback,
+        patch(
+            "ingestion.fetcher.check_and_increment_quota"
+        ) as quota,
+    ):
+
+        records = fetch_spot_series(
+            conn=Mock(),
+            symbol="GOLD",
+            sifting_api_key="test_sifting_key",
+            tiingo_api_key="",
+            start="2026-12-01",
+            end="2026-12-05",
+        )
+
+    assert records == [MOCK_RECORD]
+    fallback.assert_not_called()
+    quota.assert_not_called()
+
+
+# TEST 10: GOLD Spot primary failure without Tiingo key raises DataUnavailableError cleanly
+def test_gold_spot_fails_without_tiingo_key():
+
+    with (
+        patch(
+            "ingestion.fetcher.fetch_sifting_series",
+            side_effect=httpx.ReadTimeout("Timeout"),
+        ),
+        patch(
+            "ingestion.fetcher.fetch_fallback_series"
+        ) as fallback,
+        patch(
+            "ingestion.fetcher.check_and_increment_quota"
+        ) as quota,
+    ):
+
+        with pytest.raises(DataUnavailableError):
+            fetch_spot_series(
+                conn=Mock(),
+                symbol="GOLD",
+                sifting_api_key="test_sifting_key",
+                tiingo_api_key="",
+                start="2026-12-01",
+                end="2026-12-05",
+            )
+
+    fallback.assert_not_called()
+    quota.assert_not_called()
+
+
+# TEST 11: GOLD Spot empty primary without Tiingo key skips fallback cleanly
+def test_gold_spot_empty_without_tiingo_key():
+
+    with (
+        patch(
+            "ingestion.fetcher.fetch_sifting_series",
+            return_value=[],
+        ),
+        patch(
+            "ingestion.fetcher.fetch_fallback_series"
+        ) as fallback,
+        patch(
+            "ingestion.fetcher.check_and_increment_quota"
+        ) as quota,
+    ):
+
+        records = fetch_spot_series(
+            conn=Mock(),
+            symbol="GOLD",
+            sifting_api_key="test_sifting_key",
+            tiingo_api_key="   ",
+            start="2026-12-01",
+            end="2026-12-05",
+        )
+
+    assert records == []
+    fallback.assert_not_called()
+    quota.assert_not_called()

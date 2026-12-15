@@ -35,6 +35,11 @@ def extract_and_load_raw(**context) -> None:
     logger = logging.getLogger(__name__)
 
     # 1. Determine ingestion window
+    now_hour = datetime.now(timezone.utc).replace(
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
     end_dt = context["data_interval_end"].astimezone(
         timezone.utc
     ).replace(
@@ -42,9 +47,7 @@ def extract_and_load_raw(**context) -> None:
         second=0,
         microsecond=0,
     )
-
-    if end_dt > datetime.now(timezone.utc):
-        raise ValueError("Future ingestion window")
+    end_dt = min(end_dt, now_hour)
 
     start_dt = end_dt - timedelta(hours=48)
 
@@ -55,7 +58,7 @@ def extract_and_load_raw(**context) -> None:
     alpaca_key = os.environ["ALPACA_API_KEY"]
     alpaca_secret = os.environ["ALPACA_SECRET_KEY"]
     sifting_key = os.environ["SIFTING_API_KEY"]
-    tiingo_key = os.environ["TIINGO_API_KEY"]
+    tiingo_key = os.getenv("TIINGO_API_KEY", "").strip()
 
     alpaca_cap = int(
         os.getenv("ALPACA_DAILY_CAP", "1000")
@@ -74,13 +77,9 @@ def extract_and_load_raw(**context) -> None:
     db_options = {
         "autocommit": True,
         "connect_timeout": 10,
-        "options": (
-            "-c timezone=UTC "
-            "-c statement_timeout=30000"
-        ),
     }
 
-    if os.getenv("M1_LOCAL_DB") == "1":
+    if os.getenv("M1_LOCAL_DB", "").strip() == "1":
 
         # Local Docker PostgreSQL
         conn = psycopg.connect(
@@ -102,12 +101,14 @@ def extract_and_load_raw(**context) -> None:
 
         # Shared database configured by the team
         conn = psycopg.connect(
-            os.environ["DATABASE_URL"],
+            os.environ["DATABASE_URL"].strip(),
             **db_options,
         )
 
     # 4. Fetch Spot and ETF
     with conn:
+
+        conn.execute("SET TIME ZONE 'UTC'")
 
         with track_pipeline_run(
             conn,

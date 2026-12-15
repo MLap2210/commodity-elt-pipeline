@@ -135,6 +135,6 @@ def upsert_raw_prices(
 
             cursor.executemany(sql, rows)
 
-            inserted_count = cursor.rowcount
+            inserted_count = max(cursor.rowcount, 0)
 
     return inserted_count
