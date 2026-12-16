@@ -20,12 +20,12 @@ GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 GEMINI_CHAT_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 
 DEFAULT_GROQ_MODEL = "llama-3.1-8b-instant"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
 
 
 def _resolve_llm_target(api_key: str) -> tuple[str, str]:
     """Resolve OpenAI-compatible endpoint URL and model from environment settings."""
-    is_gemini_key = api_key.startswith("AIza")
+    is_gemini_key = api_key.startswith(("AIza", "AQ."))
 
     base_url = os.environ.get("LLM_BASE_URL", "").strip()
     if not base_url:
@@ -98,8 +98,10 @@ def generate_llm_commentary(
         "model": model,
         "messages": _build_grounded_messages(symbol=symbol, feed=feed, analysis=analysis),
         "temperature": 0.2,
-        "max_tokens": 220,
+        "max_tokens": 1024,
     }
+    if base_url == GEMINI_CHAT_URL or model.startswith("gemini-4"):
+        payload["reasoning_effort"] = "low"
 
     try:
         response = httpx.post(
@@ -109,7 +111,7 @@ def generate_llm_commentary(
                 "Content-Type": "application/json",
             },
             json=payload,
-            timeout=20.0,
+            timeout=25.0,
         )
         response.raise_for_status()
         data = response.json()

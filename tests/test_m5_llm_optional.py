@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from api.llm_optional import GEMINI_CHAT_URL, GROQ_CHAT_URL, generate_llm_commentary
@@ -68,13 +69,15 @@ def test_llm_enabled_groq_grounded_metrics(monkeypatch) -> None:
     assert "3694.82 USD/oz" in res.commentary
     assert captured["url"] == GROQ_CHAT_URL
     assert captured["headers"]["Authorization"] == "Bearer gsk_test_dummy_key"
+    assert "reasoning_effort" not in captured["json"]
     user_msg = captured["json"]["messages"][1]["content"]
     assert "3694.8200 USD/oz" in user_msg
     assert "-9.32%" in user_msg
     assert "Bearish" in user_msg
 
 
-def test_llm_enabled_gemini_autodetects_endpoint_and_model(monkeypatch) -> None:
+@pytest.mark.parametrize("dummy_key", ["AIza_test_dummy_key", "AQ.test_dummy_key"])
+def test_llm_enabled_gemini_autodetects_endpoint_and_model(monkeypatch, dummy_key: str) -> None:
     captured: dict = {}
 
     def fake_post(url: str, headers: dict, json: dict, timeout: float):
@@ -83,13 +86,13 @@ def test_llm_enabled_gemini_autodetects_endpoint_and_model(monkeypatch) -> None:
         return httpx.Response(
             200,
             json={
-                "model": "gemini-2.5-flash",
+                "model": "gemini-4-hydrogen",
                 "choices": [{"message": {"content": "ETF GOLD proxy trades at 3694.82 USD/share with Bearish momentum."}}],
             },
             request=httpx.Request("POST", url),
         )
 
-    monkeypatch.setenv("LLM_API_KEY", "AIza_test_dummy_key")
+    monkeypatch.setenv("LLM_API_KEY", dummy_key)
     monkeypatch.delenv("LLM_BASE_URL", raising=False)
     monkeypatch.setenv("LLM_MODEL", "llama-3.1-8b-instant")
     monkeypatch.setattr("api.llm_optional.httpx.post", fake_post)
@@ -97,8 +100,10 @@ def test_llm_enabled_gemini_autodetects_endpoint_and_model(monkeypatch) -> None:
     res = generate_llm_commentary(symbol="GOLD", feed="etf", analysis=_sample_analysis("etf"))
     assert res.enabled is True
     assert captured["url"] == GEMINI_CHAT_URL
-    assert captured["json"]["model"] == "gemini-2.5-flash"
-    assert res.model == "gemini-2.5-flash"
+    assert captured["json"]["model"] == "gemini-4-hydrogen"
+    assert captured["json"]["reasoning_effort"] == "low"
+    assert captured["json"]["max_tokens"] == 1024
+    assert res.model == "gemini-4-hydrogen"
 
 
 def test_llm_handles_upstream_http_error_gracefully(monkeypatch) -> None:
@@ -130,11 +135,11 @@ def test_post_llm_route_wires_db_analysis_when_enabled(monkeypatch) -> None:
         seen["prompt"] = json["messages"][1]["content"]
         return httpx.Response(
             200,
-            json={"model": "llama-3.1-8b-instant", "choices": [{"message": {"content": "OIL spot bullish."}}]},
+            json={"model": "gemini-4-hydrogen", "choices": [{"message": {"content": "OIL spot bullish."}}]},
             request=httpx.Request("POST", url),
         )
 
-    monkeypatch.setenv("LLM_API_KEY", "gsk_test_dummy_key")
+    monkeypatch.setenv("LLM_API_KEY", "AQ.test_dummy_key")
     monkeypatch.setattr("api.main.fetch_aggregated_prices", fake_fetch)
     monkeypatch.setattr("api.llm_optional.httpx.post", fake_post)
 
