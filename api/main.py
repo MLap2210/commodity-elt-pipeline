@@ -162,4 +162,26 @@ def get_analysis(
 @app.post("/api/v1/analysis/llm", response_model=LLMAnalysisResponse)
 def post_llm_analysis(payload: LLMAnalysisRequest) -> LLMAnalysisResponse:
     """Optional (OP) endpoint: generate LLM commentary when LLM_API_KEY is configured."""
-    return generate_llm_commentary(symbol=payload.symbol, feed=payload.feed, analysis=None)
+    if not os.environ.get("LLM_API_KEY", "").strip():
+        return generate_llm_commentary(symbol=payload.symbol, feed=payload.feed, analysis=None)
+
+    analysis = None
+    try:
+        rows = fetch_aggregated_prices(
+            symbol=payload.symbol,
+            granularity=payload.granularity,
+            year_month=payload.month,
+            feed_type=payload.feed,
+        )
+        if rows and float(rows[0]["close"]) != 0:
+            analysis = compute_asset_analysis(
+                symbol=payload.symbol,
+                granularity=payload.granularity,
+                rows=rows,
+                month=payload.month,
+                feed=payload.feed,
+            )
+    except Exception:
+        analysis = None
+
+    return generate_llm_commentary(symbol=payload.symbol, feed=payload.feed, analysis=analysis)
