@@ -107,7 +107,9 @@ def test_llm_enabled_gemini_autodetects_endpoint_and_model(monkeypatch, dummy_ke
 
 
 def test_llm_handles_upstream_http_error_gracefully(monkeypatch) -> None:
+    calls = []
     def fake_post(url: str, headers: dict, json: dict, timeout: float):
+        calls.append(url)
         req = httpx.Request("POST", url)
         return httpx.Response(429, json={"error": "rate_limit"}, request=req)
 
@@ -118,6 +120,28 @@ def test_llm_handles_upstream_http_error_gracefully(monkeypatch) -> None:
     assert res.enabled is True
     assert res.symbol == "OIL"
     assert "429" in res.commentary
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("statuses", [[503, 200], [503, 503, 503]])
+def test_llm_retries_503_with_a_limit(monkeypatch, statuses) -> None:
+    calls = []
+    delays = []
+
+    def fake_post(url: str, headers: dict, json: dict, timeout: float):
+        status = statuses[len(calls)]
+        calls.append(status)
+        body = {"choices": [{"message": {"content": "Recovered"}}]} if status == 200 else {}
+        return httpx.Response(status, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setenv("LLM_API_KEY", "gsk_test_dummy_key")
+    monkeypatch.setattr("api.llm_optional.httpx.post", fake_post)
+    monkeypatch.setattr("api.llm_optional.time.sleep", delays.append)
+    result = generate_llm_commentary(symbol="GOLD")
+
+    assert calls == statuses
+    assert delays == ([0.5] if len(statuses) == 2 else [0.5, 1.0])
+    assert result.commentary == ("Recovered" if statuses[-1] == 200 else "Optional LLM service temporarily unavailable (HTTP 503).")
 
 
 def test_post_llm_route_wires_db_analysis_when_enabled(monkeypatch) -> None:

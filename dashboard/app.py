@@ -87,7 +87,7 @@ with left:
     feed = FEED_MODES[st.radio("Graph Feed Mode", list(FEED_MODES))]
     timeframe_label = st.radio("Timeframe", list(TIMEFRAME_LABELS), index=1)
     granularity = TIMEFRAME_LABELS[timeframe_label]
-    mode = st.radio("Data source", ["Demo", "API"], help="Demo uses fictional values. API reads from the configured backend.")
+    mode = st.radio("Data source", ["API", "Demo"], help="API reads from the configured backend. Demo uses fictional values.")
     monthly = []
     if mode == "API":
         st.caption(f"API: {API_BASE_URL}")

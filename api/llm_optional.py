@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Any
 
 import httpx
@@ -104,15 +105,19 @@ def generate_llm_commentary(
         payload["reasoning_effort"] = "low"
 
     try:
-        response = httpx.post(
-            base_url,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            json=payload,
-            timeout=25.0,
-        )
+        for attempt in range(3):
+            response = httpx.post(
+                base_url,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+                timeout=12.0,
+            )
+            if response.status_code != 503 or attempt == 2:
+                break
+            time.sleep(0.5 * (2 ** attempt))
         response.raise_for_status()
         data = response.json()
         choices = data.get("choices") or []
