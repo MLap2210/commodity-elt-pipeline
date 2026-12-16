@@ -12,6 +12,8 @@ from datetime import datetime, timedelta, timezone
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 
+from transform.runner import run_sql_file
+
 
 
 def extract_and_load_raw(**context) -> None:
@@ -204,20 +206,17 @@ def extract_and_load_raw(**context) -> None:
 
 def run_cleaning_transform(**context) -> None:
     """Task 2 [Member 2]: Execute transform/sql/01_clean_hourly.sql (raw -> clean)."""
-    # TODO [Member 2]: Call transform.runner.run_sql_file("01_clean_hourly.sql")
-    print("TODO [Member 2]: Run 01_clean_hourly.sql")
+    run_sql_file("01_clean_hourly.sql")
 
 
 def refresh_marts(**context) -> None:
     """Task 3 [Member 2]: Execute transform/sql/02_build_marts.sql (clean -> mart 12h/D/W/M)."""
-    # TODO [Member 2]: Call transform.runner.run_sql_file("02_build_marts.sql")
-    print("TODO [Member 2]: Run 02_build_marts.sql")
+    run_sql_file("02_build_marts.sql")
 
 
 def run_data_quality_checks(**context) -> None:
     """Task 4 [Member 2]: Execute transform/sql/03_quality_checks.sql and assert zero anomalies."""
-    # TODO [Member 2]: Call transform.runner.run_sql_file("03_quality_checks.sql") and fail task on violation
-    print("TODO [Member 2]: Run 03_quality_checks.sql")
+    run_sql_file("03_quality_checks.sql")
 
 
 default_args = {
