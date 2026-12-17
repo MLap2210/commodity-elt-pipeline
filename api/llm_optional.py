@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import random
 import time
 from typing import Any
 
@@ -106,18 +107,26 @@ def generate_llm_commentary(
 
     try:
         for attempt in range(3):
-            response = httpx.post(
-                base_url,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-                timeout=12.0,
-            )
+            try:
+                response = httpx.post(
+                    base_url,
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                    timeout=12.0,
+                )
+            except httpx.RequestError as exc:
+                if attempt == 2:
+                    raise
+                logger.warning("Optional LLM transient request failure %s (attempt %s/3)", type(exc).__name__, attempt + 1)
+                time.sleep((2 ** attempt) + random.uniform(0, 0.5))
+                continue
             if response.status_code != 503 or attempt == 2:
                 break
-            time.sleep(0.5 * (2 ** attempt))
+            logger.warning("Optional LLM upstream HTTP 503 (attempt %s/3)", attempt + 1)
+            time.sleep((2 ** attempt) + random.uniform(0, 0.5))
         response.raise_for_status()
         data = response.json()
         choices = data.get("choices") or []

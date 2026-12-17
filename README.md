@@ -49,6 +49,17 @@ flowchart LR
    - **FastAPI Docs:** `http://localhost:8000/docs`
    - **Streamlit Dashboard:** `http://localhost:8501`
 
+## Run the dashboard with the deployed backend
+
+The dashboard defaults to the deployed API at `https://commodity-elt-pipeline.onrender.com`, so no local database or API keys are needed to view its data.
+
+```powershell
+.\.venv\Scripts\python -m pip install -r dashboard/requirements.txt
+.\.venv\Scripts\python -m streamlit run dashboard/app.py
+```
+
+Open `http://localhost:8501`. To use a different backend, set `API_BASE_URL` in the environment before starting Streamlit. Docker Compose explicitly uses its local API service instead.
+
 ---
 
 ## Hybrid Free Cloud ($0) Deployment Matrix (`Deployment -> involve team`)

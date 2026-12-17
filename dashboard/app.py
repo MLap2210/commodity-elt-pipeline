@@ -1,23 +1,18 @@
-"""Commodity dashboard: demo data or the shared FastAPI contract."""
+"""Commodity dashboard backed by the shared FastAPI contract."""
 from __future__ import annotations
 
-import math
+import csv
+import io
 import os
-from datetime import datetime, timedelta, timezone
 
 import httpx
 import plotly.graph_objects as go
 import streamlit as st
 
-API_BASE_URL = os.environ.get("API_BASE_URL", "http://localhost:8000").rstrip("/")
+API_BASE_URL = os.environ.get("API_BASE_URL", "https://commodity-elt-pipeline.onrender.com").rstrip("/")
 ASSET_LABELS = {"Gold (XAU/USD)": "GOLD", "NatGas (NG)": "NATGAS", "Oil (WTI)": "OIL"}
 TIMEFRAME_LABELS = {"12 hr": "12h", "Daily": "daily", "Weekly": "weekly", "Monthly": "monthly"}
 FEED_MODES = {"Spot Commodity (Sifting.io primary)": "spot", "ETF Proxy (Alpaca primary)": "etf"}
-MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-MONTH_OPTIONS = {
-    feed: {"All Months": None, **{f"{MONTH_NAMES[i - 1]} 2026": f"2026-{i:02d}" for i in months}}
-    for feed, months in {"spot": range(7, 13), "etf": range(1, 13)}.items()
-}
 SPOT_UNITS = {"GOLD": "USD/oz", "NATGAS": "USD/MMBtu", "OIL": "USD/bbl"}
 ETF_TICKERS = {"GOLD": "GLD", "NATGAS": "UNG", "OIL": "USO"}
 
@@ -42,39 +37,17 @@ def api_request(path: str, params: dict | None = None, payload: dict | None = No
         raise RuntimeError(f"API {path} trả dữ liệu không hợp lệ: {exc}") from exc
 
 
-def demo_data(symbol: str, granularity: str, month: str | None, feed: str = "spot") -> list[dict]:
-    """Generate deterministic, explicitly fictional OHLC candles for UI development."""
-    # Independent fictional patterns make asset changes visible in both prices and returns.
-    base, drift, amplitude, phase = {
-        "GOLD": (2200.0, 0.0010, 0.025, 0.0),
-        "NATGAS": (2.8, -0.0004, 0.075, 1.4),
-        "OIL": (75.0, 0.0003, 0.045, 2.7),
-    }[symbol]
-    if feed == "etf":
-        base = {"GOLD": 205.0, "NATGAS": 17.0, "OIL": 67.0}[symbol]
-        phase += 0.7
-    start = datetime(2026, 7 if feed == "spot" else 1, 1, tzinfo=timezone.utc)
-    end = datetime(2027, 1, 1, tzinfo=timezone.utc)
-    step = {"12h": timedelta(hours=12), "daily": timedelta(days=1), "weekly": timedelta(days=7), "monthly": None}[granularity]
-    all_points = []
-    current = start
-    i = 0
-    while current < end:
-        opening = base * (1 + i * drift + amplitude * math.sin(i / 4 + phase))
-        closing = opening * (1 + amplitude * 0.48 * math.sin(i * 1.7 + phase))
-        all_points.append({"bucket_start_utc": current.isoformat(), "open": opening, "high": max(opening, closing) * 1.008, "low": min(opening, closing) * 0.992, "close": closing, "volume": 0, "ma_7": None})
-        recent = all_points[-7:]
-        all_points[-1]["ma_7"] = sum(p["close"] for p in recent) / len(recent)
-        i += 1
-        if step is None:
-            current = datetime(current.year + (current.month == 12), current.month % 12 + 1, 1, tzinfo=timezone.utc)
-        else:
-            current += step
-    return [p for p in all_points if month is None or p["bucket_start_utc"].startswith(month)]
-
-
 def format_number(value, suffix: str = "") -> str:
     return f"{value:,.2f}{suffix}" if isinstance(value, (int, float)) else "N/A"
+
+
+def rows_to_csv(rows: list[dict]) -> bytes:
+    output = io.StringIO(newline="")
+    fields = list(dict.fromkeys(key for row in rows for key in row))
+    writer = csv.DictWriter(output, fieldnames=fields)
+    writer.writeheader()
+    writer.writerows(rows)
+    return output.getvalue().encode("utf-8-sig")
 
 
 st.set_page_config(page_title="Commodity ELT Dashboard", layout="wide")
@@ -87,21 +60,17 @@ with left:
     feed = FEED_MODES[st.radio("Graph Feed Mode", list(FEED_MODES))]
     timeframe_label = st.radio("Timeframe", list(TIMEFRAME_LABELS), index=1)
     granularity = TIMEFRAME_LABELS[timeframe_label]
-    mode = st.radio("Data source", ["API", "Demo"], help="API reads from the configured backend. Demo uses fictional values.")
+    st.caption(f"API: {API_BASE_URL}")
+    if st.button("Refresh data"):
+        st.rerun()
     monthly = []
-    if mode == "API":
-        st.caption(f"API: {API_BASE_URL}")
-        if st.button("Refresh data"):
-            st.rerun()
-        try:
-            monthly = api_request("/api/v1/monthly-summary", {"symbol": symbol, "feed": feed}).get("months", [])
-        except RuntimeError as exc:
-            st.warning(str(exc))
-        available_months = sorted({row["year_month"] for row in monthly if row.get("year_month")})
-        month_map = {"All Months": None, **{m: m for m in available_months}}
-    else:
-        month_map = MONTH_OPTIONS[feed]
-    month = month_map[st.selectbox("Month Slice (UTC)", list(month_map), key=f"month_{mode}_{symbol}_{feed}")]
+    try:
+        monthly = api_request("/api/v1/monthly-summary", {"symbol": symbol, "feed": feed}).get("months", [])
+    except RuntimeError as exc:
+        st.warning(str(exc))
+    available_months = sorted({row["year_month"] for row in monthly if row.get("year_month")})
+    month_map = {"All Months": None, **{m: m for m in available_months}}
+    month = month_map[st.selectbox("Month Slice (UTC)", list(month_map), key=f"month_{symbol}_{feed}")]
     st.caption("Nguồn hiển thị là nguồn chính; pipeline có thể dùng Tiingo dự phòng.")
     if granularity == "weekly" and month:
         st.caption("Tuần được lọc theo tháng chứa thời điểm bắt đầu tuần (UTC).")
@@ -110,40 +79,26 @@ unit = "USD/share" if feed == "etf" else SPOT_UNITS[symbol]
 feed_label = f"ETF • {ETF_TICKERS[symbol]}" if feed == "etf" else "SPOT"
 
 with right:
-    if mode == "Demo":
-        st.warning("DEMO — Dữ liệu giả lập, không phải giá thị trường. Các chỉ số chỉ dùng để kiểm tra giao diện.")
-        points = demo_data(symbol, granularity, month, feed)
-        analysis = None
-        monthly = []
-        for m in list(MONTH_OPTIONS[feed].values())[1:]:
-            rows = demo_data(symbol, "daily", m, feed)
-            closes = [p["close"] for p in rows]
-            monthly.append({"year_month": m, "avg_close": sum(closes) / len(closes), "min_low": min(p["low"] for p in rows), "max_high": max(p["high"] for p in rows), "monthly_return_pct": (closes[-1] / rows[0]["open"] - 1) * 100, "data_points": len(rows)})
-        if points:
-            closes = [p["close"] for p in points]
-            analysis = {"latest_close": closes[-1], "period_return_pct": (closes[-1] / closes[0] - 1) * 100, "rolling_volatility": None, "trend_signal": "N/A", "summary_bullets": ["Chỉ số được tính từ dữ liệu giả lập."]}
-        health = {}
-    else:
-        points, analysis, health = [], None, {}
-        params = {"symbol": symbol, "feed": feed, "granularity": granularity}
-        if month:
-            params["month"] = month
-        try:
-            prices_response = api_request("/api/v1/prices", params)
-            points = prices_response.get("points", [])
-            unit = prices_response.get("unit") or unit
-        except RuntimeError as exc:
-            st.error(str(exc))
-        try:
-            analysis = api_request("/api/v1/analysis", params)
-        except RuntimeError as exc:
-            st.warning(str(exc))
-        try:
-            health = api_request("/api/v1/health")
-        except RuntimeError:
-            pass
-        if health and not health.get("database_configured"):
-            st.warning("API chưa cấu hình DATABASE_URL. Trạng thái cấu hình không xác nhận kết nối cơ sở dữ liệu.")
+    points, analysis, health = [], None, {}
+    params = {"symbol": symbol, "feed": feed, "granularity": granularity}
+    if month:
+        params["month"] = month
+    try:
+        prices_response = api_request("/api/v1/prices", params)
+        points = prices_response.get("points", [])
+        unit = prices_response.get("unit") or unit
+    except RuntimeError as exc:
+        st.error(str(exc))
+    try:
+        analysis = api_request("/api/v1/analysis", params)
+    except RuntimeError as exc:
+        st.warning(str(exc))
+    try:
+        health = api_request("/api/v1/health")
+    except RuntimeError:
+        pass
+    if health and not health.get("database_configured"):
+        st.warning("API chưa cấu hình DATABASE_URL. Trạng thái cấu hình không xác nhận kết nối cơ sở dữ liệu.")
 
     st.subheader(f"Graph — {selected_asset} [{feed_label}] ({timeframe_label})")
     if points:
@@ -152,6 +107,7 @@ with right:
             fig.add_trace(go.Scatter(x=[p["bucket_start_utc"] for p in points], y=[p.get("ma_7") for p in points], mode="lines", name="MA 7"))
         fig.update_layout(template="plotly_white", height=400, xaxis_title="Time (UTC)", yaxis_title=f"Price ({unit})", xaxis_rangeslider_visible=False)
         st.plotly_chart(fig, use_container_width=True)
+        st.download_button("Tải dữ liệu giá CSV", rows_to_csv(points), file_name=f"prices_{symbol.lower()}_{feed}_{granularity}_{month or 'all'}.csv", mime="text/csv")
     else:
         st.info("Không có dữ liệu giá cho bộ lọc hiện tại.")
 
@@ -170,19 +126,23 @@ with right:
         st.info("Chưa có dữ liệu phân tích cho bộ lọc hiện tại.")
 
     st.subheader(f"Monthly summary ({unit})")
-    st.caption("Monthly return: thay đổi từ giá mở đầu tháng đến giá đóng cuối tháng. Dữ liệu demo dùng các nến ngày giả lập.")
+    st.caption("Monthly return: thay đổi từ giá mở đầu tháng đến giá đóng cuối tháng.")
     if monthly:
-        st.dataframe(monthly, use_container_width=True, hide_index=True)
+        st.table(monthly)
+        st.download_button("Tải tổng hợp tháng CSV", rows_to_csv(monthly), file_name=f"monthly_summary_{symbol.lower()}_{feed}.csv", mime="text/csv")
     else:
         st.info("Chưa có dữ liệu tổng hợp theo tháng.")
 
-    if mode == "API" and health.get("llm_enabled"):
+    if health.get("llm_enabled"):
         if st.button("Generate Optional LLM Commentary"):
             try:
                 result = api_request("/api/v1/analysis/llm", payload={"symbol": symbol, "feed": feed, "granularity": granularity, "month": month})
-                if result.get("enabled"):
-                    st.success(result.get("commentary", ""))
+                commentary = result.get("commentary", "")
+                if not result.get("enabled"):
+                    st.info(commentary or "LLM chưa được bật.")
+                elif not commentary or commentary.startswith("Optional LLM service "):
+                    st.warning(commentary or "LLM chưa trả về bình luận.")
                 else:
-                    st.info(result.get("commentary", "LLM chưa được bật."))
+                    st.write(commentary)
             except RuntimeError as exc:
                 st.warning(str(exc))

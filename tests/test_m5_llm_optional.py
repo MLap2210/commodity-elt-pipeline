@@ -137,11 +137,31 @@ def test_llm_retries_503_with_a_limit(monkeypatch, statuses) -> None:
     monkeypatch.setenv("LLM_API_KEY", "gsk_test_dummy_key")
     monkeypatch.setattr("api.llm_optional.httpx.post", fake_post)
     monkeypatch.setattr("api.llm_optional.time.sleep", delays.append)
+    monkeypatch.setattr("api.llm_optional.random.uniform", lambda a, b: 0)
     result = generate_llm_commentary(symbol="GOLD")
 
     assert calls == statuses
-    assert delays == ([0.5] if len(statuses) == 2 else [0.5, 1.0])
+    assert delays == ([1] if len(statuses) == 2 else [1, 2])
     assert result.commentary == ("Recovered" if statuses[-1] == 200 else "Optional LLM service temporarily unavailable (HTTP 503).")
+
+
+def test_llm_retries_timeout_then_recovers(monkeypatch) -> None:
+    calls = []
+    delays = []
+
+    def fake_post(url, **kwargs):
+        calls.append(url)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("timeout")
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Recovered"}}]}, request=httpx.Request("POST", url))
+
+    monkeypatch.setenv("LLM_API_KEY", "gsk_test_dummy_key")
+    monkeypatch.setattr("api.llm_optional.httpx.post", fake_post)
+    monkeypatch.setattr("api.llm_optional.time.sleep", delays.append)
+    monkeypatch.setattr("api.llm_optional.random.uniform", lambda a, b: 0)
+    assert generate_llm_commentary("GOLD").commentary == "Recovered"
+    assert len(calls) == 2
+    assert delays == [1]
 
 
 def test_post_llm_route_wires_db_analysis_when_enabled(monkeypatch) -> None:
